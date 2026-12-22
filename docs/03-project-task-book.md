@@ -3,7 +3,7 @@
 > 课程：2026 大模型技术基础 · 大作业  
 > 项目名称：mini-infer —— 迷你 LLM 推理引擎（分页 KV Cache + 连续批处理）  
 > 文档版本：v2.0（2026-12-22）  
-> 提交截止：2027-01-08 23:59（Moodle 提交公开 GitHub 仓库链接）  
+> 提交截止：2027-01-06 23:59（Moodle 提交公开 GitHub 仓库链接）  
 > 说明：本文档整合项目计划、团队分工、接口契约、任务清单与实验设计，是本项目的唯一执行依据。
 
 ## 1. 文档信息与团队成员
@@ -592,7 +592,7 @@ B0 / B1（HF `generate`）无法直接给出每请求 TTFT/TPOT，`ttft_s` / `tp
 - 每个结果 JSON 或同目录 `results/README.md` 记录：日期、git commit、模型、设备（如 Apple M1 16GB / CPU）、`num_requests`、`num_blocks`、`block_size`、`max_num_seqs`、重复次数。
 - 每个配置重复 3 次（不同 seed 或相同 seed 重复均可，写明），README 报均值；波动 > 10% 时在报告里讨论。
 - 跑正式实验前先跑一次 `--num-requests 8` 的 smoke test，确认输出正确、JSON schema 完整。
-- 实验周期固定为 W1（1-01 ~ 1-03），实验代码（bench、report）冻结后不再改指标口径。
+- 实验周期固定为 W1（12-30 ~ 1-01），实验代码（bench、report）冻结后不再改指标口径。
 
 ## 10. 交付物清单
 
@@ -605,7 +605,7 @@ B0 / B1（HF `generate`）无法直接给出每请求 TTFT/TPOT，`ttft_s` / `tp
 | 文档 | README（分工、背景、设计、命令、结果、参考、许可证） | `README.md` | D |
 | 文档 | 任务书（本文档，含原项目计划、任务清单、实验设计） | `docs/03-project-task-book.md` | 全员 / D |
 | 发布 | 公开 GitHub 仓库、全部 PR 合并至 `main`、tag `v0.1` | 远程仓库 | 全员 |
-| 提交 | Moodle 提交仓库链接（截止 1-08 23:59） | Moodle | 全员 |
+| 提交 | Moodle 提交仓库链接（截止 1-06 23:59） | Moodle | 全员 |
 
 ## 11. 进度计划与里程碑
 
@@ -616,10 +616,10 @@ B0 / B1（HF `generate`）无法直接给出每请求 TTFT/TPOT，`ttft_s` / `tp
 | 12-26 | `pytest -m "not model"` 全绿；B: T2-03；C: T3-02 完成 | 在 `main` 上执行 |
 | 12-28 | 端到端对齐通过 `pytest -m model`；C: T3-03 完成；**接口冻结** | `main` 上全量测试 |
 | 12-31 | E1/E2 跑通、CLI 可演示；D: T4-03；A/B: T1-03、T2-04 完成 | smoke benchmark JSON |
-| 1-03 | 实验矩阵 Exp1–Exp5 跑完 | `results/bench/` 文件齐全 |
-| 1-05 | 全部任务完成，README 与文档收尾，仓库清理 | 验收表逐项自查 |
-| 1-06 | 干净 clone 复跑验证；全部 PR 合并；打 tag `v0.1` | 另一成员复核 |
-| 1-07 ~ 1-08 | 缓冲与最终检查；Moodle 提交（截止 1-08 23:59） | 链接可公开访问 |
+| 1-01 | 实验矩阵 Exp1–Exp5 跑完 | `results/bench/` 文件齐全 |
+| 1-03 | 全部任务完成，README 与文档收尾，仓库清理 | 验收表逐项自查 |
+| 1-04 | 干净 clone 复跑验证；全部 PR 合并；打 tag `v0.1` | 另一成员复核 |
+| 1-05 ~ 1-06 | 缓冲与最终检查；Moodle 提交（截止 1-06 23:59） | 链接可公开访问 |
 
 ## 12. 质量保证与验收标准
 
