@@ -64,11 +64,13 @@ class BlockManager:
 
     def blocks_needed(self, num_tokens: int) -> int:
         """Number of blocks required to hold ``num_tokens`` tokens."""
-        raise NotImplementedError("T1-01: BlockManager.blocks_needed")
+        if num_tokens < 0:
+            raise ValueError(f"num_tokens must be non-negative, got {num_tokens}")
+        return (num_tokens + self.block_size - 1) // self.block_size
 
     def can_allocate(self, num_tokens: int) -> bool:
         """True if the free list can hold a fresh sequence of ``num_tokens`` tokens."""
-        raise NotImplementedError("T1-01: BlockManager.can_allocate")
+        return self.num_free_blocks >= self.blocks_needed(num_tokens)
 
     def num_new_blocks_needed(self, seq: Sequence, num_tokens: int) -> int:
         """How many more blocks ``seq`` needs to reach ``num_tokens`` slots."""
@@ -83,14 +85,21 @@ class BlockManager:
         Raises:
             OutOfBlocksError: if the free list is too short.
         """
-        raise NotImplementedError("T1-01: BlockManager.ensure_capacity")
+        missing = self.num_new_blocks_needed(seq, num_tokens)
+        if missing > self.num_free_blocks:
+            raise OutOfBlocksError(
+                f"need {missing} free blocks, only {self.num_free_blocks} available"
+            )
+        for _ in range(missing):
+            seq.block_table.append(self._free_blocks.pop())
 
     def free(self, seq: Sequence) -> None:
         """Release every block of ``seq`` back to the free list.
 
         Clears ``seq.block_table``. Safe to call on an empty table.
         """
-        raise NotImplementedError("T1-01: BlockManager.free")
+        self._free_blocks.extend(seq.block_table)
+        seq.block_table.clear()
 
     def stats(self) -> BlockStats:
         """Snapshot of pool usage for benchmarks."""

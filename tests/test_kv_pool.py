@@ -34,17 +34,17 @@ def test_write_then_read_roundtrip_across_scattered_blocks():
 
 def test_layers_are_independent():
     pool = make_pool()
-    block_ids = torch.tensor([0, 2])
-    offsets = torch.tensor([0, 3])
-    k = torch.ones(2, 2, 4)
-    v = torch.full((2, 2, 4), 2.0)
+    block_ids = torch.tensor([0, 0, 0, 0, 2])
+    offsets = torch.tensor([0, 1, 2, 3, 0])
+    k = torch.ones(5, 2, 4)
+    v = torch.full((5, 2, 4), 2.0)
     pool.write(1, block_ids, offsets, k, v)
 
-    k0, v0 = pool.read(0, [0, 2], 2)
+    k0, v0 = pool.read(0, [0, 2], 5)
     assert torch.count_nonzero(k0) == 0
     assert torch.count_nonzero(v0) == 0
 
-    k1, _ = pool.read(1, [0, 2], 2)
+    k1, _ = pool.read(1, [0, 2], 5)
     assert torch.allclose(k1, k)
 
 

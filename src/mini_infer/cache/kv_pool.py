@@ -60,7 +60,13 @@ class KVCachePool:
                 (``0 .. block_size - 1``).
             k, v: ``[num_tokens, num_kv_heads, head_dim]`` new entries.
         """
-        raise NotImplementedError("T1-02: KVCachePool.write")
+        flat = block_ids.to(
+            dtype=torch.int64, device=self.device
+        ) * self.block_size + slot_offsets.to(dtype=torch.int64, device=self.device)
+        k_flat = k.to(dtype=self.dtype, device=self.device)
+        v_flat = v.to(dtype=self.dtype, device=self.device)
+        self.k_cache[layer_idx].index_copy_(0, flat, k_flat)
+        self.v_cache[layer_idx].index_copy_(0, flat, v_flat)
 
     def read(
         self,
@@ -73,4 +79,22 @@ class KVCachePool:
         Returns:
             ``(k, v)`` each of shape ``[num_tokens, num_kv_heads, head_dim]``.
         """
-        raise NotImplementedError("T1-02: KVCachePool.read")
+        if num_tokens < 0:
+            raise ValueError(f"num_tokens must be non-negative, got {num_tokens}")
+        if num_tokens == 0:
+            empty = torch.empty(
+                0, self.num_kv_heads, self.head_dim, dtype=self.dtype, device=self.device
+            )
+            return empty, empty.clone()
+        num_blocks_used = (num_tokens + self.block_size - 1) // self.block_size
+        ids = torch.tensor(block_table[:num_blocks_used], dtype=torch.int64, device=self.device)
+        k = self.k_cache[layer_idx].view(
+            self.num_blocks, self.block_size, self.num_kv_heads, self.head_dim
+        )[ids]
+        v = self.v_cache[layer_idx].view(
+            self.num_blocks, self.block_size, self.num_kv_heads, self.head_dim
+        )[ids]
+        return (
+            k.reshape(-1, self.num_kv_heads, self.head_dim)[:num_tokens],
+            v.reshape(-1, self.num_kv_heads, self.head_dim)[:num_tokens],
+        )
