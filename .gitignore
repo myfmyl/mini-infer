@@ -1,0 +1,25 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Project outputs (large / regenerable)
+outputs/
+data/
+checkpoints/
+wandb/
+*.pt
+*.bin
+*.safetensors
+*.log
+
+# Environment & editor
+.env
+.DS_Store
+.idea/
+.vscode/
