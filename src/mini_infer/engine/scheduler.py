@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
-from mini_infer.cache.block_manager import BlockManager
+from mini_infer.cache.block_manager import BlockManager, OutOfBlocksError
 from mini_infer.config import EngineConfig
-from mini_infer.engine.sequence import Sequence
+from mini_infer.engine.sequence import Sequence, SequenceStatus
 
 
 @dataclass
@@ -61,15 +61,77 @@ class Scheduler:
 
     def add(self, seq: Sequence) -> None:
         """Enqueue a WAITING sequence at the back of the waiting queue."""
-        raise NotImplementedError("T3-02: Scheduler.add")
+        self.waiting.append(seq)
 
     def has_unfinished(self) -> bool:
         """True if any sequence is waiting or running.
 
         FINISHED sequences that have not been reclaimed yet do not count.
         """
-        raise NotImplementedError("T3-02: Scheduler.has_unfinished")
+        if self.waiting:
+            return True
+        return any(seq.status is not SequenceStatus.FINISHED for seq in self.running)
 
     def schedule(self) -> SchedulerOutput:
         """Plan one iteration according to the policy in the class docstring."""
-        raise NotImplementedError("T3-02: Scheduler.schedule")
+        # 1. Reclaim finished sequences (their blocks are returned lazily here).
+        running: list[Sequence] = []
+        for seq in self.running:
+            if seq.status is SequenceStatus.FINISHED:
+                self.block_manager.free(seq)
+            else:
+                running.append(seq)
+        self.running = running
+
+        # 2. Admit from the head of waiting in FCFS order.
+        prefill_seqs: list[Sequence] = []
+        if self.config.continuous_batching or not self.running:
+            while self.waiting and len(self.running) < self.config.max_num_seqs:
+                seq = self.waiting[0]
+                if not self.block_manager.can_allocate(seq.prompt_len):
+                    break
+                self.block_manager.ensure_capacity(seq, seq.prompt_len)
+                seq.status = SequenceStatus.RUNNING
+                self.waiting.popleft()
+                self.running.append(seq)
+                prefill_seqs.append(seq)
+
+        # 3. Reserve one fresh slot for every previously running sequence.
+        #    Newly admitted sequences already have their prompt blocks and are
+        #    prefetched by the engine in this iteration, so they do not decode.
+        decode_seqs: list[Sequence] = []
+        for seq in list(self.running):
+            if any(seq is admitted for admitted in prefill_seqs):
+                continue
+            if not any(seq is active for active in self.running):
+                continue  # preempted while handling an earlier candidate
+
+            while True:
+                try:
+                    self.block_manager.ensure_capacity(seq, seq.num_computed_tokens + 1)
+                except OutOfBlocksError:
+                    # Reclaiming the current sequence alone would make no
+                    # progress. A valid pool always has room for one request.
+                    if len(self.running) == 1:
+                        raise OutOfBlocksError(
+                            f"cannot reserve a decode slot for {seq.request_id!r}"
+                        ) from None
+
+                    # LIFO victim: the most recently admitted active sequence.
+                    victim = self.running.pop()
+                    self.block_manager.free(victim)
+                    victim.status = SequenceStatus.WAITING
+                    victim.num_computed_tokens = 0
+                    victim.output_token_ids.clear()
+                    victim.first_token_time = None
+                    victim.finish_time = None
+                    victim.finish_reason = None
+                    self.waiting.appendleft(victim)
+                    prefill_seqs = [admitted for admitted in prefill_seqs if admitted is not victim]
+                    if victim is seq:
+                        break  # the current candidate itself was preempted
+                else:
+                    decode_seqs.append(seq)
+                    break
+
+        return SchedulerOutput(prefill_seqs=prefill_seqs, decode_seqs=decode_seqs)
