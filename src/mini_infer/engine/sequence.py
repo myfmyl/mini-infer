@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 
-class SequenceStatus(str, Enum):
+class SequenceStatus(str, Enum):  # noqa: UP042 - keep existing str/Enum semantics
     WAITING = "waiting"  # in scheduler.waiting, no KV blocks allocated
     RUNNING = "running"  # admitted, owns KV blocks
     FINISHED = "finished"  # stop condition reached; blocks freed on next schedule()

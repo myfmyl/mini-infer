@@ -12,4 +12,4 @@ def sample_next_token(logits: Tensor) -> list[int]:
     deterministic and can be compared token-for-token with
     ``transformers.GPT2LMHeadModel.generate(do_sample=False)``.
     """
-    raise NotImplementedError("T3-01: sample_next_token")
+    return logits.argmax(dim=-1).detach().cpu().tolist()
