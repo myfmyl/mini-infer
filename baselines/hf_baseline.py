@@ -28,18 +28,41 @@ def run_serial(
     Returns:
         (output token ids per request, total wall time in seconds)
     """
+    outputs, _, wall_time_s = run_serial_detailed(
+        prompts, max_tokens, model_name=model_name, ignore_eos=ignore_eos, device=device
+    )
+    return outputs, wall_time_s
+
+
+def run_serial_detailed(
+    prompts: list[str | list[int]],
+    max_tokens: int,
+    *,
+    model_name: str = "gpt2",
+    ignore_eos: bool = False,
+    device: str = "cpu",
+) -> tuple[list[list[int]], list[float], float]:
+    """Same as :func:`run_serial`, additionally reporting per-request latency.
+
+    Returns:
+        (output token ids per request, per-request generate time in seconds,
+        total wall time in seconds)
+    """
     model, tokenizer = _get_model(model_name, device)
     gen_kwargs = _generate_kwargs(max_tokens, ignore_eos, model.config.eos_token_id)
     outputs: list[list[int]] = []
+    latencies: list[float] = []
     start = time.perf_counter()
     with torch.no_grad():
         for prompt in prompts:
             input_ids, attention_mask = _prepare_inputs(prompt, tokenizer, device)
+            request_start = time.perf_counter()
             generated = model.generate(
                 input_ids=input_ids, attention_mask=attention_mask, **gen_kwargs
             )
+            latencies.append(time.perf_counter() - request_start)
             outputs.append(generated[0, input_ids.shape[1] :].tolist())
-    return outputs, time.perf_counter() - start
+    return outputs, latencies, time.perf_counter() - start
 
 
 def run_static_batch(
@@ -57,24 +80,57 @@ def run_static_batch(
     is part of the baseline's cost). Returns output token ids without padding
     and the total wall time.
     """
+    outputs, _, wall_time_s = run_static_batch_detailed(
+        prompts,
+        max_tokens,
+        batch_size=batch_size,
+        model_name=model_name,
+        ignore_eos=ignore_eos,
+        device=device,
+    )
+    return outputs, wall_time_s
+
+
+def run_static_batch_detailed(
+    prompts: list[str | list[int]],
+    max_tokens: int,
+    *,
+    batch_size: int,
+    model_name: str = "gpt2",
+    ignore_eos: bool = False,
+    device: str = "cpu",
+) -> tuple[list[list[int]], list[float], float]:
+    """Same as :func:`run_static_batch`, additionally reporting per-request latency.
+
+    Every request is charged the wall time of the whole batch it belongs to
+    (static batching: a short request waits for the longest one in its batch).
+
+    Returns:
+        (output token ids per request, per-request latency in seconds,
+        total wall time in seconds)
+    """
     if batch_size <= 0:
         raise ValueError(f"batch_size must be positive, got {batch_size}")
     model, tokenizer = _get_model(model_name, device)
     gen_kwargs = _generate_kwargs(max_tokens, ignore_eos, model.config.eos_token_id)
     outputs: list[list[int]] = []
+    latencies: list[float] = []
     start = time.perf_counter()
     with torch.no_grad():
         for begin in range(0, len(prompts), batch_size):
             chunk = prompts[begin : begin + batch_size]
             input_ids, attention_mask = _pad_batch(chunk, tokenizer, device)
+            batch_start = time.perf_counter()
             generated = model.generate(
                 input_ids=input_ids, attention_mask=attention_mask, **gen_kwargs
             )
+            batch_time = time.perf_counter() - batch_start
             # Left padding keeps the real prompt at the end of each row, so the
             # new tokens are exactly the ``max_tokens`` right-most columns.
             for row in generated[:, input_ids.shape[1] :].tolist():
                 outputs.append(row)
-    return outputs, time.perf_counter() - start
+                latencies.append(batch_time)
+    return outputs, latencies, time.perf_counter() - start
 
 
 def _get_model(model_name: str, device: str) -> tuple[GPT2LMHeadModel, GPT2TokenizerFast]:
