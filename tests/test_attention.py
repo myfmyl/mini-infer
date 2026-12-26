@@ -2,6 +2,7 @@
 
 import math
 
+import pytest
 import torch
 
 from mini_infer.cache.kv_pool import KVCachePool
@@ -54,7 +55,9 @@ def make_pool_and_data(num_tokens, block_table, block_size=4):
         num_layers=num_layers,
         num_kv_heads=num_kv_heads,
         head_dim=head_dim,
-        num_blocks=len(block_table) + 2,
+        # Block ids are 0-based: the pool must be able to hold the largest id in the
+        # block table, plus two spare blocks.
+        num_blocks=max(block_table) + 3,
         block_size=block_size,
     )
     k = torch.randn(num_tokens, num_kv_heads, head_dim)
@@ -82,3 +85,27 @@ def test_paged_attention_decode_equals_dense():
     q = torch.randn(1, 4, 4)
     out = paged_attention(q, pool, 0, block_table, total_tokens=total_tokens, causal=True)
     assert torch.allclose(out, dense_attention(q, k, v, causal=True), atol=1e-5)
+
+
+def test_paged_attention_scattered_blocks_and_partial_last_block():
+    block_table = [5, 0, 3]  # 10 tokens = 2 full blocks + a half-filled last block
+    num_tokens = 10
+    pool, k, v = make_pool_and_data(num_tokens, block_table)
+
+    prefill_q = torch.randn(num_tokens, 4, 4)
+    prefill_out = paged_attention(prefill_q, pool, 0, block_table, total_tokens=num_tokens)
+    assert prefill_out.shape == prefill_q.shape
+    assert torch.allclose(prefill_out, dense_attention(prefill_q, k, v, causal=True), atol=1e-5)
+
+    decode_q = torch.randn(1, 4, 4)
+    decode_out = paged_attention(decode_q, pool, 0, block_table, total_tokens=num_tokens)
+    assert decode_out.shape == decode_q.shape
+    assert torch.allclose(decode_out, dense_attention(decode_q, k, v, causal=True), atol=1e-5)
+
+
+def test_paged_attention_rejects_block_table_that_is_too_short():
+    block_table = [1]
+    pool, _, _ = make_pool_and_data(4, block_table)
+    q = torch.randn(4, 4, 4)
+    with pytest.raises(ValueError, match="block_table"):
+        paged_attention(q, pool, 0, block_table, total_tokens=5)

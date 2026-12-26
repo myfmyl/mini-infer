@@ -87,4 +87,26 @@ def paged_attention(
 
     v0 reference implementation: ``kv_pool.read`` + ``dense_attention``.
     """
+    num_q = query.shape[0]
+    if total_tokens < 0:
+        raise ValueError(f"total_tokens must be non-negative, got {total_tokens}")
+    if num_q > total_tokens:
+        raise ValueError(
+            f"got {num_q} queries but the pool only holds {total_tokens} tokens for this sequence"
+        )
+    blocks_needed = (total_tokens + kv_pool.block_size - 1) // kv_pool.block_size
+    if blocks_needed > len(block_table):
+        raise ValueError(
+            f"block_table has {len(block_table)} blocks but {blocks_needed} are needed "
+            f"for {total_tokens} tokens"
+        )
+
+    # ``total_tokens`` counts every token whose K/V is already in the pool, *including*
+    # the tokens processed in this call: the caller writes their K/V through
+    # ``KVCachePool.write`` before invoking attention. Each query row therefore
+    # attends to its own K/V plus those of all earlier positions, and the
+    # bottom-right aligned causal mask (num_kv = total_tokens) hides the rows
+    # that belong to later positions.
+    k, v = kv_pool.read(layer_idx, block_table, total_tokens)
+    return dense_attention(query, k, v, causal=causal)
     raise NotImplementedError("T2-02: paged_attention")
