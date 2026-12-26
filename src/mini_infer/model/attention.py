@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+
+import torch
 from torch import Tensor
 
 from mini_infer.cache.kv_pool import KVCachePool
@@ -24,7 +27,39 @@ def dense_attention(
 
     Computed in float32 for numerical stability; returns ``query.dtype``.
     """
-    raise NotImplementedError("T2-01: dense_attention")
+    num_q, num_heads, head_dim = query.shape
+    num_kv = key.shape[0]
+    num_kv_heads = key.shape[1]
+    if num_heads % num_kv_heads != 0:
+        raise ValueError(
+            f"num_heads ({num_heads}) must be a multiple of num_kv_heads ({num_kv_heads})"
+        )
+    if causal and num_q > num_kv:
+        raise ValueError(
+            f"causal attention needs num_q <= num_kv, got num_q={num_q}, num_kv={num_kv}"
+        )
+
+    q = query.to(torch.float32)
+    k = key.to(torch.float32)
+    v = value.to(torch.float32)
+
+    # GQA: every ``num_heads // num_kv_heads`` consecutive query heads share one KV head.
+    if num_kv_heads != num_heads:
+        repeat = num_heads // num_kv_heads
+        k = k.repeat_interleave(repeat, dim=1)
+        v = v.repeat_interleave(repeat, dim=1)
+
+    scores = torch.einsum("qhd,khd->hqk", q, k) / math.sqrt(head_dim)
+    if causal:
+        # Bottom-right aligned mask: row i may attend key j iff j <= (num_kv - num_q) + i.
+        offset = num_kv - num_q
+        allowed = torch.ones(num_q, num_kv, dtype=torch.bool, device=scores.device)
+        allowed = allowed.tril(diagonal=offset)
+        scores = scores.masked_fill(~allowed, float("-inf"))
+
+    weights = torch.softmax(scores, dim=-1)
+    out = torch.einsum("hqk,khd->qhd", weights, v)
+    return out.to(query.dtype)
 
 
 def paged_attention(
