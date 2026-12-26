@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
 
 
@@ -14,6 +15,13 @@ class RequestSpec:
 # Supported workload patterns (see docs/03-project-task-book.md §9.2)
 PATTERNS = ("uniform", "short_in_long_out", "long_in_short_out", "mixed")
 
+# (prompt_low, prompt_high, output_low, output_high), inclusive ranges.
+_LENGTH_RANGES: dict[str, tuple[int, int, int, int]] = {
+    "uniform": (64, 256, 64, 256),
+    "short_in_long_out": (16, 64, 256, 512),
+    "long_in_short_out": (512, 768, 16, 64),
+}
+
 
 def make_workload(pattern: str, num_requests: int, *, seed: int = 0) -> list[RequestSpec]:
     """Deterministically generate a list of request specs.
@@ -23,10 +31,36 @@ def make_workload(pattern: str, num_requests: int, *, seed: int = 0) -> list[Req
       short_in_long_out  prompt ~ U[16, 64],    output ~ U[256, 512]
       long_in_short_out  prompt ~ U[512, 768],  output ~ U[16, 64]
       mixed              random mixture of the three above
+
+    ``mixed`` picks one of the three base patterns per request with equal
+    probability, so a mixed workload is reproducible from its seed alone.
     """
-    raise NotImplementedError("T4-02: make_workload")
+    if pattern not in PATTERNS:
+        raise ValueError(f"unknown pattern {pattern!r}, expected one of {PATTERNS}")
+    if num_requests < 0:
+        raise ValueError(f"num_requests must be non-negative, got {num_requests}")
+    rng = random.Random(seed)
+    return [_sample_spec(rng, pattern) for _ in range(num_requests)]
 
 
 def make_prompt_token_ids(spec: RequestSpec, vocab_size: int, *, seed: int) -> list[int]:
-    """Deterministic random prompt token ids (no EOS; ids in ``[1, vocab_size - 1]``)."""
-    raise NotImplementedError("T4-02: make_prompt_token_ids")
+    """Deterministic random prompt token ids (no EOS; ids in ``[1, vocab_size - 1]``).
+
+    Two calls with the same ``spec.prompt_len``, ``vocab_size`` and ``seed``
+    return the same ids; benchmarks therefore pass a distinct seed per request
+    (for example ``seed=request_index``) to get different prompts of equal length.
+    """
+    if vocab_size < 2:
+        raise ValueError(f"vocab_size must leave room for ids >= 1, got {vocab_size}")
+    rng = random.Random(seed)
+    return [rng.randint(1, vocab_size - 1) for _ in range(spec.prompt_len)]
+
+
+def _sample_spec(rng: random.Random, pattern: str) -> RequestSpec:
+    if pattern == "mixed":
+        pattern = rng.choice(tuple(_LENGTH_RANGES))
+    prompt_low, prompt_high, output_low, output_high = _LENGTH_RANGES[pattern]
+    return RequestSpec(
+        prompt_len=rng.randint(prompt_low, prompt_high),
+        output_len=rng.randint(output_low, output_high),
+    )
