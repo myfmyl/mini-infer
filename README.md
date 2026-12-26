@@ -3,7 +3,7 @@
 用纯 PyTorch 从零实现的迷你 LLM 推理引擎：**分页 KV Cache（PagedAttention）+ 连续批处理（continuous batching）**。  
 2026 年《大模型技术基础》课程大作业。
 
-> 当前状态：仓库骨架已就绪，核心模块待实现，项目目标、任务分工与接口见 [`docs/03-project-task-book.md`](docs/03-project-task-book.md)。
+> 当前状态：缓存层（A）、模型层（B）、调度器（C）与基线/benchmark（D）按任务书并行开发中；基线与 benchmark 工具链已就绪，E1/E2 的实验数据待引擎端到端跑通后填写。项目目标、任务分工与接口见 [`docs/03-project-task-book.md`](docs/03-project-task-book.md)。
 
 ## 组员与分工
 
@@ -12,7 +12,7 @@
 | 待填 | 待填 | @待填 | 块管理器与 KV 池 | `src/mini_infer/cache/`、`tests/test_block_manager.py`、`tests/test_kv_pool.py` |
 | 待填 | 待填 | @待填 | 模型适配与分页注意力 | `src/mini_infer/model/`、`tests/test_attention.py` |
 | 待填 | 待填 | @待填 | 调度器与引擎主循环 | `src/mini_infer/engine/`、`src/mini_infer/sampling.py`、`tests/test_scheduler.py` |
-| 待填 | 待填 | @待填 | 基线、benchmark 与文档 | `baselines/`、`bench/`、`README.md`、`docs/` |
+| 郭启涵 | 241250041 | @QIHAN-se | 基线、benchmark 与文档 | `baselines/`、`bench/`、`README.md`、`docs/` |
 
 ## 选题背景
 
@@ -55,16 +55,31 @@ uv run ruff format --check .
 # 命令行 demo
 uv run python -m mini_infer.cli --prompt "Once upon a time" --max-tokens 32
 
-# benchmark（T4-03 完成后可用）
+# benchmark（B0/B1 可直接运行；E1/E2 需模型层与引擎合入后端到端可用）
 uv run python -m bench.run_bench --config E2 --pattern mixed \
     --num-requests 64 --max-num-seqs 8 --num-blocks 512 \
     --out results/bench/E2_mixed_c8.json
 
-# 聚合并画图（T4-04 完成后可用）
+# 聚合并画图：写出 summary.md / summary.csv 与 4 张图
 uv run python -m bench.report results/bench/*.json --out results/figures
 ```
 
 Apple Silicon 上可尝试 `--device mps`，若个别算子不支持请用默认的 `cpu`（提交前的实验统一在 README 写明的设备上跑）。
+
+无法直连 HuggingFace 时，在运行前设置镜像（模型权重与 tokenizer 均从镜像下载到本地缓存）：
+
+```bash
+export HF_ENDPOINT=https://hf-mirror.com      # PowerShell: $env:HF_ENDPOINT = "https://hf-mirror.com"
+```
+
+## 实验口径说明
+
+- **四种配置**：B0 = HF `generate` 逐条串行；B1 = HF `generate` 按 `max_num_seqs` 静态分批（左侧 padding + attention mask，整批结束才换下一批）；E1 = mini-infer `continuous_batching=False`（静态批处理消融）；E2 = mini-infer `continuous_batching=True`。四者都是贪心解码，同一负载下输出必须逐 token 一致（`tests/test_bench_consistency.py`）。
+- **精确输出长度**：benchmark 用 `ignore_eos=True`。引擎侧直接忽略 EOS；HF 基线通过 `min_new_tokens=max_tokens` + `max_new_tokens=max_tokens` 实现——EOS 的 logit 在生成满 `max_tokens` 之前被置为 `-inf`，因此输出长度恰为 `max_tokens`。
+- **B1 的批内长度差**：静态批处理要等批内最长的请求结束，所以每批按 `max(output_len)` 生成，再按各请求的 `output_len` 截断（贪心输出前缀稳定，截断结果与逐条生成一致）；padding 与长尾等待本身就是 B1 的成本。
+- **B0 的每请求耗时**：按 `output_len` 分组逐条 `generate`，每条请求只生成自己的长度，`latency_s` 为该请求自身耗时；B1 的 `latency_s` 记为其所在批的耗时。B0/B1 不经过引擎，`ttft_s` / `tpot_s` / 块统计为 `null`。
+- **块统计**：`avg_block_utilization` 为每个引擎迭代后 `used_blocks / num_blocks` 的平均；`peak_used_blocks` 为峰值；`fragmentation_rate` 在每个请求完成、块尚未回收时采样 `(已分配槽位 - num_computed_tokens) / 已分配槽位`，再对请求取平均。E1/E2 额外记录 `num_preemptions`（抢占次数）与 `num_admission_blocked_steps`（因块不足未能准入的迭代数）。
+- **重复与汇总**：同一配置多次运行（不同 seed）的结果由 `bench.report` 自动按均值合并，`repeats` 列给出次数。
 
 ## 实验结果
 
