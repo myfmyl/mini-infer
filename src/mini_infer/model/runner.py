@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import torch
 from torch import Tensor
+from transformers import GPT2LMHeadModel, GPT2TokenizerFast
 
 from mini_infer.cache.kv_pool import KVCachePool
 from mini_infer.config import EngineConfig
 from mini_infer.engine.sequence import Sequence
+
+_DTYPES = {
+    "float32": torch.float32,
+    "float16": torch.float16,
+    "bfloat16": torch.bfloat16,
+}
 
 
 class ModelRunner:
@@ -25,6 +33,7 @@ class ModelRunner:
 
     def __init__(self, config: EngineConfig) -> None:
         self.config = config
+        self.torch_dtype = _resolve_dtype(config.dtype)
         self.tokenizer = self._load_tokenizer()
         self.model = self._load_model()
         self.kv_pool = self._build_kv_pool()
@@ -33,19 +42,26 @@ class ModelRunner:
     # ---- public API used by LLMEngine -------------------------------------
     def encode(self, text: str) -> list[int]:
         """Tokenize a prompt without truncation (engine validates length)."""
-        raise NotImplementedError("T2-03: ModelRunner.encode")
+        # GPT-2 has no BOS token, so ``add_special_tokens=False`` is equivalent to
+        # the tokenizer default; it is passed explicitly to make that contract hold
+        # even if the tokenizer configuration changes.
+        return self.tokenizer(text, add_special_tokens=False).input_ids
 
     def decode_tokens(self, token_ids: list[int]) -> str:
-        """Detokenize generated tokens for the final answer."""
-        raise NotImplementedError("T2-03: ModelRunner.decode_tokens")
+        """Detokenize generated tokens for the final answer.
+
+        Special tokens (such as EOS) are skipped in the text only; they stay in
+        ``Sequence.output_token_ids``, which is what the HF-equivalence checks compare.
+        """
+        return self.tokenizer.decode(token_ids, skip_special_tokens=True)
 
     @property
     def eos_token_id(self) -> int:
-        raise NotImplementedError("T2-03: ModelRunner.eos_token_id")
+        return self.model.config.eos_token_id
 
     @property
     def vocab_size(self) -> int:
-        raise NotImplementedError("T2-03: ModelRunner.vocab_size")
+        return self.model.config.vocab_size
 
     def prefill(self, seqs: list[Sequence]) -> Tensor:
         """Compute and store KV for each sequence's prompt, return logits.
@@ -58,7 +74,7 @@ class ModelRunner:
         Returns:
             ``[len(seqs), vocab_size]`` logits of the last prompt position.
         """
-        raise NotImplementedError("T2-03: ModelRunner.prefill")
+        raise NotImplementedError("T2-04: ModelRunner.prefill")
 
     def decode(self, seqs: list[Sequence]) -> Tensor:
         """One batched decode step for running sequences.
@@ -71,17 +87,47 @@ class ModelRunner:
         Returns:
             ``[len(seqs), vocab_size]`` next-token logits.
         """
-        raise NotImplementedError("T2-03: ModelRunner.decode")
+        raise NotImplementedError("T2-04: ModelRunner.decode")
 
     # ---- internal setup helpers -------------------------------------------
-    def _load_tokenizer(self):
-        raise NotImplementedError("T2-03: ModelRunner._load_tokenizer")
+    def _load_tokenizer(self) -> GPT2TokenizerFast:
+        return GPT2TokenizerFast.from_pretrained(self.config.model_name)
 
-    def _load_model(self):
-        raise NotImplementedError("T2-03: ModelRunner._load_model")
+    def _load_model(self) -> GPT2LMHeadModel:
+        model = GPT2LMHeadModel.from_pretrained(self.config.model_name, dtype=self.torch_dtype)
+        model.eval()
+        model.requires_grad_(False)
+        model.to(self.config.device)
+        return model
 
     def _build_kv_pool(self) -> KVCachePool:
-        raise NotImplementedError("T2-03: ModelRunner._build_kv_pool")
+        hf_config = self.model.config
+        # GPT-2 uses multi-head attention (``n_head`` KV heads). The names follow the
+        # GQA-capable interface so that grouped-query models can be added later.
+        self.num_layers: int = hf_config.n_layer
+        self.num_kv_heads: int = hf_config.n_head
+        self.head_dim: int = hf_config.n_embd // hf_config.n_head
+        return KVCachePool(
+            num_layers=self.num_layers,
+            num_kv_heads=self.num_kv_heads,
+            head_dim=self.head_dim,
+            num_blocks=self.config.num_blocks,
+            block_size=self.config.block_size,
+            dtype=self.torch_dtype,
+            device=self.config.device,
+        )
 
     def _install_paged_attention(self) -> None:
-        raise NotImplementedError("T2-03: ModelRunner._install_paged_attention")
+        """Hook that swaps the model's attention for ``paged_attention``.
+
+        No-op in T2-03: until T2-04 lands the model is untouched and
+        ``prefill`` / ``decode`` stay unimplemented.
+        """
+
+
+def _resolve_dtype(name: str) -> torch.dtype:
+    try:
+        return _DTYPES[name]
+    except KeyError:
+        supported = ", ".join(sorted(_DTYPES))
+        raise ValueError(f"unsupported dtype {name!r}, expected one of: {supported}") from None
