@@ -1,6 +1,8 @@
 """Acceptance tests for T3-02: scheduler admission, continuous batching, preemption."""
 
-from mini_infer.cache.block_manager import BlockManager
+import pytest
+
+from mini_infer.cache.block_manager import BlockManager, OutOfBlocksError
 from mini_infer.config import EngineConfig
 from mini_infer.engine.scheduler import Scheduler
 from mini_infer.engine.sequence import Sequence, SequenceStatus
@@ -92,6 +94,7 @@ def test_preemption_returns_last_sequence_to_waiting_front():
 
     out = sched.schedule()
     # a needs a 2nd block for token #3; pool is full -> preempt last running (b).
+    a = out.decode_seqs[0]
     assert [s.request_id for s in out.decode_seqs] == ["a"]
     assert out.prefill_seqs == []
     assert [s.request_id for s in sched.waiting] == ["b"]
@@ -107,9 +110,7 @@ def test_preemption_returns_last_sequence_to_waiting_front():
 
 
 def test_static_batching_only_admits_when_idle():
-    config = EngineConfig(
-        block_size=4, num_blocks=8, max_num_seqs=2, continuous_batching=False
-    )
+    config = EngineConfig(block_size=4, num_blocks=8, max_num_seqs=2, continuous_batching=False)
     bm = BlockManager(num_blocks=8, block_size=4)
     sched = Scheduler(config, bm)
     for rid in ("a", "b", "c"):
@@ -131,3 +132,106 @@ def test_static_batching_only_admits_when_idle():
     out = sched.schedule()
     assert [s.request_id for s in out.prefill_seqs] == ["c"]
     assert out.decode_seqs == []
+
+
+def test_has_unfinished_ignores_finished_but_unreclaimed_sequences():
+    config = EngineConfig(block_size=4, num_blocks=4, max_num_seqs=1)
+    sched = Scheduler(config, BlockManager(num_blocks=4, block_size=4))
+
+    assert not sched.has_unfinished()
+
+    sched.add(make_seq("a", prompt_len=4))
+    assert sched.has_unfinished()
+
+    sched.schedule()
+    a = sched.running[0]
+    a.status = SequenceStatus.FINISHED
+
+    assert not sched.has_unfinished()
+    assert a.block_table != []
+    sched.schedule()
+    assert a.block_table == []
+    assert sched.block_manager.num_free_blocks == 4
+    assert not sched.has_unfinished()
+
+
+def test_preemption_can_reclaim_a_sequence_admitted_in_the_same_step():
+    config = EngineConfig(block_size=2, num_blocks=2, max_num_seqs=2)
+    bm = BlockManager(num_blocks=2, block_size=2)
+    sched = Scheduler(config, bm)
+    sched.add(make_seq("a", prompt_len=2))
+    sched.schedule()
+    simulate_prefill(sched.running[0])
+
+    # The free block is enough for b's prompt, but not also for a's decode growth.
+    sched.add(make_seq("b", prompt_len=2))
+    out = sched.schedule()
+
+    assert out.prefill_seqs == []
+    assert [s.request_id for s in out.decode_seqs] == ["a"]
+    assert [s.request_id for s in sched.running] == ["a"]
+    assert [s.request_id for s in sched.waiting] == ["b"]
+    b = sched.waiting[0]
+    assert b.status is SequenceStatus.WAITING
+    assert b.block_table == []
+    assert bm.num_used_blocks == 2
+
+
+def test_preemption_resets_state_and_keeps_victim_ahead_of_waiting_requests():
+    config = EngineConfig(block_size=2, num_blocks=2, max_num_seqs=2)
+    bm = BlockManager(num_blocks=2, block_size=2)
+    sched = Scheduler(config, bm)
+    sched.add(make_seq("a", prompt_len=2))
+    sched.add(make_seq("b", prompt_len=2))
+    sched.schedule()
+    for seq in sched.running:
+        simulate_prefill(seq)
+    b = sched.running[1]
+    b.first_token_time = 1.0
+    b.finish_time = 2.0
+    b.finish_reason = "stale"
+    sched.add(make_seq("c", prompt_len=2))
+
+    out = sched.schedule()
+
+    assert [s.request_id for s in out.decode_seqs] == ["a"]
+    assert [s.request_id for s in sched.waiting] == ["b", "c"]
+    assert b.status is SequenceStatus.WAITING
+    assert b.block_table == []
+    assert b.output_token_ids == []
+    assert b.num_computed_tokens == 0
+    assert b.first_token_time is None
+    assert b.finish_time is None
+    assert b.finish_reason is None
+
+
+def test_newest_sequence_can_preempt_itself_to_let_older_ones_decode():
+    config = EngineConfig(block_size=2, num_blocks=3, max_num_seqs=2)
+    bm = BlockManager(num_blocks=3, block_size=2)
+    sched = Scheduler(config, bm)
+    sched.add(make_seq("a", prompt_len=2))
+    sched.add(make_seq("b", prompt_len=2))
+    sched.schedule()
+    for seq in sched.running:
+        simulate_prefill(seq)
+
+    # a takes the last free block to grow; b now cannot grow and is the LIFO victim.
+    out = sched.schedule()
+
+    assert [s.request_id for s in out.decode_seqs] == ["a"]
+    assert out.prefill_seqs == []
+    assert [s.request_id for s in sched.running] == ["a"]
+    assert [s.request_id for s in sched.waiting] == ["b"]
+    assert sched.waiting[0].status is SequenceStatus.WAITING
+    assert bm.num_used_blocks == 2
+
+
+def test_raises_when_the_only_running_sequence_cannot_grow():
+    config = EngineConfig(block_size=2, num_blocks=1, max_num_seqs=1)
+    sched = Scheduler(config, BlockManager(num_blocks=1, block_size=2))
+    sched.add(make_seq("a", prompt_len=2, max_tokens=2))
+    sched.schedule()
+    simulate_prefill(sched.running[0])
+
+    with pytest.raises(OutOfBlocksError):
+        sched.schedule()
