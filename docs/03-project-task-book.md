@@ -18,12 +18,12 @@
 
 | 代号 | 姓名 | 学号 | GitHub | 负责模块 | 代码目录 | 任务 |
 |---|---|---|---|---|---|---|
-| A | | | | 块管理器与 KV 池；接口问题默认裁决人 | `src/mini_infer/cache/` | T1-01 ~ T1-03 |
-| B | | | | 模型适配与分页注意力 | `src/mini_infer/model/` | T2-01 ~ T2-04 |
-| C | | | | 调度器与引擎主循环 | `src/mini_infer/engine/`、`sampling.py`、`metrics.py` | T3-01 ~ T3-04 |
-| D | | | | 基线、benchmark 与文档 | `baselines/`、`bench/`、`README.md`、`docs/` | T4-01 ~ T4-04 |
+| A | 慕杨帆 | 241250072 | @myfmyl | 块管理器与 KV 池；接口问题默认裁决人 | `src/mini_infer/cache/` | T1-01 ~ T1-03 |
+| B | 刘子桁 | 241250092 | @Klay-Heng | 模型适配与分页注意力 | `src/mini_infer/model/` | T2-01 ~ T2-04 |
+| C | 周立涛 | 241250098 | @ill-cypress | 调度器与引擎主循环 | `src/mini_infer/engine/`、`sampling.py`、`metrics.py` | T3-01 ~ T3-04 |
+| D | 郭启涵 | 241250041 | @QIHAN-se | 基线、benchmark 与文档 | `baselines/`、`bench/`、`README.md`、`docs/` | T4-01 ~ T4-04 |
 
-> 姓名、学号、GitHub 账号由各成员在开工前填写，并同步到 `README.md` 分工表。
+> 姓名、学号、GitHub 账号已同步到 `README.md` 分工表。
 
 ## 2. 项目背景与选题依据
 

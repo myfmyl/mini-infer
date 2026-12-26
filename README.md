@@ -3,15 +3,15 @@
 用纯 PyTorch 从零实现的迷你 LLM 推理引擎：**分页 KV Cache（PagedAttention）+ 连续批处理（continuous batching）**。  
 2026 年《大模型技术基础》课程大作业。
 
-> 当前状态：缓存层（A）、模型层（B）、调度器（C）与基线/benchmark（D）按任务书并行开发中；基线与 benchmark 工具链已就绪，E1/E2 的实验数据待引擎端到端跑通后填写。项目目标、任务分工与接口见 [`docs/03-project-task-book.md`](docs/03-project-task-book.md)。
+> 当前状态：缓存层、模型基础、调度器、基线/benchmark 工具链已合并；待完成 T2-04 分页注意力接入、T3-03 引擎主循环、T3-04 边界用例，以及 Exp1–Exp5 实验数据与 README 结果章节。项目目标、任务分工与接口见 [`docs/03-project-task-book.md`](docs/03-project-task-book.md)。
 
 ## 组员与分工
 
 | 姓名 | 学号 | GitHub | 负责模块 | 代码目录 |
 |---|---|---|---|---|
-| 待填 | 待填 | @待填 | 块管理器与 KV 池 | `src/mini_infer/cache/`、`tests/test_block_manager.py`、`tests/test_kv_pool.py` |
-| 待填 | 待填 | @待填 | 模型适配与分页注意力 | `src/mini_infer/model/`、`tests/test_attention.py` |
-| 待填 | 待填 | @待填 | 调度器与引擎主循环 | `src/mini_infer/engine/`、`src/mini_infer/sampling.py`、`tests/test_scheduler.py` |
+| 慕杨帆 | 241250072 | @myfmyl | 块管理器与 KV 池 | `src/mini_infer/cache/`、`tests/test_block_manager.py`、`tests/test_kv_pool.py` |
+| 刘子桁 | 241250092 | @Klay-Heng | 模型适配与分页注意力 | `src/mini_infer/model/`、`tests/test_attention.py` |
+| 周立涛 | 241250098 | @ill-cypress | 调度器与引擎主循环 | `src/mini_infer/engine/`、`src/mini_infer/sampling.py`、`tests/test_scheduler.py` |
 | 郭启涵 | 241250041 | @QIHAN-se | 基线、benchmark 与文档 | `baselines/`、`bench/`、`README.md`、`docs/` |
 
 ## 选题背景
