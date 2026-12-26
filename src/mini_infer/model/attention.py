@@ -109,4 +109,3 @@ def paged_attention(
     # that belong to later positions.
     k, v = kv_pool.read(layer_idx, block_table, total_tokens)
     return dense_attention(query, k, v, causal=causal)
-    raise NotImplementedError("T2-02: paged_attention")

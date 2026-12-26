@@ -197,6 +197,7 @@ def test_preemption_is_counted_and_requests_still_complete(fake_engine, monkeypa
 
 class FakeHFConfig:
     eos_token_id = 50256
+    vocab_size = 50257
 
 
 @pytest.fixture

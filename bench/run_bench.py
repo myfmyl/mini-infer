@@ -72,10 +72,8 @@ def run_config(args: argparse.Namespace) -> dict:
     if args.config in ("B0", "B1"):
         hf_config = AutoConfig.from_pretrained(args.model)
         workload = make_workload(args.pattern, args.num_requests, seed=args.seed)
-        # GPT-2's EOS (50256) is the last real vocabulary id, so bounding the ids
-        # by ``eos_token_id`` keeps EOS out of the prompts.
         prompts = [
-            make_prompt_token_ids(spec, hf_config.eos_token_id, seed=args.seed + i)
+            make_prompt_token_ids(spec, hf_config.vocab_size, seed=args.seed + i)
             for i, spec in enumerate(workload)
         ]
         return _run_hf_baseline(args, workload, prompts)
@@ -190,7 +188,7 @@ def _run_engine_config(args: argparse.Namespace) -> dict:
     engine = LLMEngine(config)
     workload = make_workload(args.pattern, args.num_requests, seed=args.seed)
     prompts = [
-        make_prompt_token_ids(spec, engine.model_runner.eos_token_id, seed=args.seed + i)
+        make_prompt_token_ids(spec, engine.model_runner.vocab_size, seed=args.seed + i)
         for i, spec in enumerate(workload)
     ]
     return _assemble(args, **_run_engine(engine, prompts, [spec.output_len for spec in workload]))
@@ -243,7 +241,9 @@ def _run_engine(engine: LLMEngine, prompts: list[list[int]], output_lens: list[i
             if seq.request_id in seen_running:
                 num_preemptions += 1
                 seen_running.remove(seq.request_id)
-        seen_running.update(seq.request_id for seq in engine.scheduler.running)
+        seen_running.update(
+            seq.request_id for seq in engine.scheduler.running if not seq.is_finished
+        )
         if (
             continuous
             and engine.scheduler.waiting

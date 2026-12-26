@@ -75,7 +75,7 @@ export HF_ENDPOINT=https://hf-mirror.com      # PowerShell: $env:HF_ENDPOINT = "
 ## 实验口径说明
 
 - **四种配置**：B0 = HF `generate` 逐条串行；B1 = HF `generate` 按 `max_num_seqs` 静态分批（左侧 padding + attention mask，整批结束才换下一批）；E1 = mini-infer `continuous_batching=False`（静态批处理消融）；E2 = mini-infer `continuous_batching=True`。四者都是贪心解码，同一负载下输出必须逐 token 一致（`tests/test_bench_consistency.py`）。
-- **精确输出长度**：benchmark 用 `ignore_eos=True`。引擎侧直接忽略 EOS；HF 基线通过 `min_new_tokens=max_tokens` + `max_new_tokens=max_tokens` 实现——EOS 的 logit 在生成满 `max_tokens` 之前被置为 `-inf`，因此输出长度恰为 `max_tokens`。
+- **精确输出长度**：benchmark 用 `ignore_eos=True`。引擎侧采到 EOS 也不停止；HF 基线在 `generate` 时把 `eos_token_id` 置空并配合 `max_new_tokens=max_tokens`，EOS 仍可作为普通 token 被贪心选中但不会触发停止，因此输出长度恰为 `max_tokens`，且与引擎的贪心输出逐 token 一致。
 - **B1 的批内长度差**：静态批处理要等批内最长的请求结束，所以每批按 `max(output_len)` 生成，再按各请求的 `output_len` 截断（贪心输出前缀稳定，截断结果与逐条生成一致）；padding 与长尾等待本身就是 B1 的成本。
 - **B0 的每请求耗时**：按 `output_len` 分组逐条 `generate`，每条请求只生成自己的长度，`latency_s` 为该请求自身耗时；B1 的 `latency_s` 记为其所在批的耗时。B0/B1 不经过引擎，`ttft_s` / `tpot_s` / 块统计为 `null`。
 - **块统计**：`avg_block_utilization` 为每个引擎迭代后 `used_blocks / num_blocks` 的平均；`peak_used_blocks` 为峰值；`fragmentation_rate` 在每个请求完成、块尚未回收时采样 `(已分配槽位 - num_computed_tokens) / 已分配槽位`，再对请求取平均。E1/E2 额外记录 `num_preemptions`（抢占次数）与 `num_admission_blocked_steps`（因块不足未能准入的迭代数）。

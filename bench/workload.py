@@ -44,16 +44,17 @@ def make_workload(pattern: str, num_requests: int, *, seed: int = 0) -> list[Req
 
 
 def make_prompt_token_ids(spec: RequestSpec, vocab_size: int, *, seed: int) -> list[int]:
-    """Deterministic random prompt token ids (no EOS; ids in ``[1, vocab_size - 1]``).
+    """Deterministic random prompt token ids (no EOS; ids in ``[1, vocab_size - 2]``).
 
-    Two calls with the same ``spec.prompt_len``, ``vocab_size`` and ``seed``
-    return the same ids; benchmarks therefore pass a distinct seed per request
-    (for example ``seed=request_index``) to get different prompts of equal length.
+    ``vocab_size - 1`` is reserved for EOS (GPT-2: 50256). Two calls with the
+    same ``spec.prompt_len``, ``vocab_size`` and ``seed`` return the same ids;
+    benchmarks pass a distinct seed per request (for example ``seed=request_index``)
+    to get different prompts of equal length.
     """
-    if vocab_size < 2:
-        raise ValueError(f"vocab_size must leave room for ids >= 1, got {vocab_size}")
+    if vocab_size < 3:
+        raise ValueError(f"vocab_size must be at least 3 to exclude EOS, got {vocab_size}")
     rng = random.Random(seed)
-    return [rng.randint(1, vocab_size - 1) for _ in range(spec.prompt_len)]
+    return [rng.randint(1, vocab_size - 2) for _ in range(spec.prompt_len)]
 
 
 def _sample_spec(rng: random.Random, pattern: str) -> RequestSpec:

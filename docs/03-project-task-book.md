@@ -463,7 +463,7 @@ uv run pytest -m "not model"             # 单元测试，不下载模型
 - **文件**：`baselines/hf_baseline.py`
 - **内容**：
   1. 实现 `run_serial`（B0，batch=1 逐条 `generate`，贪心）与 `run_static_batch`（B1，按 `batch_size` 静态分批，一批全部结束才下一批；左侧 padding + attention mask + `max_new_tokens`，切掉 padding）。两者都返回 `(outputs, wall_time_s)`。
-  2. `ignore_eos=True`：用 `min_new_tokens=max_tokens` 或临时把 `eos_token_id` 置空（以当前 transformers 版本行为为准），必须保证输出长度恰为 `max_tokens`；在代码注释与报告里写明采用的技巧。
+  2. `ignore_eos=True`：临时把 `eos_token_id` 置空（`generate(..., eos_token_id=None)`），EOS 仍可作为普通 token 被贪心选中但不触发停止，与引擎语义一致；配合 `max_new_tokens=max_tokens` 保证输出长度恰为 `max_tokens`。在代码注释与报告里写明采用的技巧。
   3. `prompts` 支持 `str` 与 token id 列表（后者用 `torch.tensor` 直接输入，不经过 tokenizer）。
   4. 新增 `tests/test_baselines.py`（marker `model`）：短 prompt 下 B0 输出与 `hf_greedy` 一致；`ignore_eos=True` 长度精确；B1 输出与 B0 一致。
 - **验收**：`uv run pytest -m model tests/test_baselines.py -v` 全绿。

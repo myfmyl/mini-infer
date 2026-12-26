@@ -73,13 +73,14 @@ def test_prompt_token_ids_length_range_and_determinism():
     assert len(ids) == 37
     assert ids == make_prompt_token_ids(spec, vocab_size=50257, seed=0)
     assert ids != make_prompt_token_ids(spec, vocab_size=50257, seed=1)
-    assert all(1 <= t <= 50256 for t in ids)
+    assert all(1 <= t <= 50255 for t in ids)
+    assert 50256 not in ids  # EOS is never sampled into prompts
 
 
 def test_prompt_token_ids_respect_small_vocab():
     ids = make_prompt_token_ids(RequestSpec(10, 1), vocab_size=10, seed=0)
     assert len(ids) == 10
-    assert all(1 <= t <= 9 for t in ids)
+    assert all(1 <= t <= 8 for t in ids)
 
 
 def test_prompt_token_ids_reject_impossible_vocab():

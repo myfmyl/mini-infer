@@ -128,10 +128,11 @@ def test_report_skips_figures_without_matching_data(result_dir, tmp_path, capsys
     report.main([*[str(f) for f in files], "--out", str(out)])
 
     assert (out / "throughput_vs_concurrency.png").exists()
-    assert (out / "length_patterns.png").exists()
+    assert not (out / "length_patterns.png").exists()
     out_text = capsys.readouterr().out
     assert "skipped ttft_vs_concurrency.png" in out_text
     assert "skipped fragmentation_and_blocks.png" in out_text
+    assert "skipped length_patterns.png" in out_text
 
 
 def test_report_rejects_empty_input():

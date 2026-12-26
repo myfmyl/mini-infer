@@ -46,7 +46,17 @@ SCALAR_METRICS = (
     "num_admission_blocked_steps",
 )
 DISTRIBUTION_METRICS = ("ttft_s", "tpot_s", "latency_s")
-GROUP_FIELDS = ("config", "pattern", "max_num_seqs", "num_blocks", "block_size")
+GROUP_FIELDS = (
+    "config",
+    "pattern",
+    "num_requests",
+    "model",
+    "device",
+    "max_num_seqs",
+    "num_blocks",
+    "block_size",
+)
+LENGTH_PATTERNS = ("uniform", "short_in_long_out", "long_in_short_out")
 FIGURES = (
     "throughput_vs_concurrency.png",
     "ttft_vs_concurrency.png",
@@ -86,7 +96,7 @@ def load_results(paths: list[Path]) -> list[dict]:
 
 
 def aggregate(results: list[dict]) -> list[dict]:
-    """Average repeated runs that share (config, pattern, max_num_seqs, num_blocks, block_size)."""
+    """Average repeated runs that share the fields in ``GROUP_FIELDS``."""
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for r in results:
         groups[tuple(r[f] for f in GROUP_FIELDS)].append(r)
@@ -360,7 +370,7 @@ def plot_length_patterns(rows: list[dict], settings: SweepSettings, out: Path) -
         else min(concurrencies, default=0)
     )
     base = _pick(base, max_num_seqs=concurrency)
-    patterns = [p for p in PATTERN_ORDER if any(r["pattern"] == p for r in base)]
+    patterns = [p for p in LENGTH_PATTERNS if any(r["pattern"] == p for r in base)]
     if not patterns:
         return False
 

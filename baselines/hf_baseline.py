@@ -21,9 +21,9 @@ def run_serial(
     """B0 baseline: run ``generate`` one prompt at a time.
 
     Uses greedy decoding (``do_sample=False``). When ``ignore_eos`` is True,
-    generation must run the full ``max_tokens`` (e.g. temporarily replace
-    ``eos_token_id`` with a never-generated id / pass ``min_new_tokens``;
-    document the trick you choose in the report).
+    the EOS stop condition is disabled (``eos_token_id=None`` passed to
+    ``generate``) while EOS remains selectable as a normal token, matching the
+    engine's ``ignore_eos`` semantics.
 
     Returns:
         (output token ids per request, total wall time in seconds)
@@ -112,7 +112,8 @@ def run_static_batch_detailed(
     if batch_size <= 0:
         raise ValueError(f"batch_size must be positive, got {batch_size}")
     model, tokenizer = _get_model(model_name, device)
-    gen_kwargs = _generate_kwargs(max_tokens, ignore_eos, model.config.eos_token_id)
+    eos_token_id = model.config.eos_token_id
+    gen_kwargs = _generate_kwargs(max_tokens, ignore_eos, eos_token_id)
     outputs: list[list[int]] = []
     latencies: list[float] = []
     start = time.perf_counter()
@@ -128,6 +129,8 @@ def run_static_batch_detailed(
             # Left padding keeps the real prompt at the end of each row, so the
             # new tokens are exactly the ``max_tokens`` right-most columns.
             for row in generated[:, input_ids.shape[1] :].tolist():
+                if not ignore_eos and eos_token_id is not None and eos_token_id in row:
+                    row = row[: row.index(eos_token_id) + 1]
                 outputs.append(row)
                 latencies.append(batch_time)
     return outputs, latencies, time.perf_counter() - start
@@ -151,9 +154,11 @@ def _generate_kwargs(
 ) -> dict[str, object]:
     """``generate`` options shared by both baselines.
 
-    ``ignore_eos`` uses ``min_new_tokens=max_tokens``: the EOS logit is forced
-    to ``-inf`` until ``max_tokens`` tokens exist, and ``max_new_tokens=max_tokens``
-    then stops generation, so the output length is exactly ``max_tokens``.
+    ``ignore_eos`` clears ``eos_token_id`` so generation only stops at
+    ``max_new_tokens``. Clearing it (instead of masking the EOS logit with
+    ``min_new_tokens``) keeps EOS selectable as a normal greedy token, which
+    matches the engine's ``ignore_eos`` semantics and preserves byte-for-byte
+    agreement with E1/E2.
     """
     kwargs: dict[str, object] = {
         "do_sample": False,
@@ -161,7 +166,7 @@ def _generate_kwargs(
         "pad_token_id": eos_token_id,
     }
     if ignore_eos:
-        kwargs["min_new_tokens"] = max_tokens
+        kwargs["eos_token_id"] = None
     return kwargs
 
 
